@@ -37,7 +37,7 @@
                 "title": "NMA options",
                 "data": {
                     "scan_interval": "Polling interval (seconds)",
-                    "page_size": "Page size for /people and /credentials (max 100)",
+                    "page_size": "Page size for /people and /credentials (max 250)",
                     "personal_data": "Include personal information",
                     "fetch_people": "Fetch full people list",
                     "fetch_credentials": "Fetch full credentials list"

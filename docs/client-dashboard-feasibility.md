@@ -108,6 +108,11 @@ latency require a platform **health endpoint** (API ref 2.4).
 This is the single biggest blocker: the requested refresh rate is fundamentally
 incompatible with the current API at the client's data volume.
 
+> **Update 2026-12-02:** the API now allows 60 requests/minute per token and 120
+> per tenant, with up to 250 items per page. A full refresh of ~9,250 people +
+> ~8,300 credentials is now 71 requests (~65 s at the token limit): much better,
+> but a 30-second refresh still needs delta sync or webhooks.
+
 ## 6. User roles & permissions
 
 | Requirement | HA | Notes |

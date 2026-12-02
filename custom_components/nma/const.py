@@ -44,7 +44,7 @@ MAX_PAGE_SIZE = 250
 # of N requests waits N * 60 / budget seconds before the next one: ~9,250
 # people + ~7,000 credentials = 65 requests, so about every 6.5 min.
 LIST_SYNC_REQUESTS_PER_MIN = 10
-LIST_SYNC_RETRY_S = 300  # after a failed sync (e.g. 429 from the shared limit)
+LIST_SYNC_RETRY_S = 300  # after a failed sync (e.g. a 429)
 
 PLATFORMS = ["sensor", "binary_sensor"]
 

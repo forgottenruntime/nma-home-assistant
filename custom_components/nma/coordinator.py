@@ -31,7 +31,7 @@ _LOGGER = logging.getLogger(__name__)
 
 class NmaCoordinator(DataUpdateCoordinator[NmaSnapshot]):
     """Polls the company every interval; syncs people/credentials in the
-    background, paced to a small share of the API's global rate limit.
+    background, paced to a small share of the API's rate limit per token.
 
     A big company needs minutes to page through, so the sync never blocks
     setup (Home Assistant cancels a setup after 300 s) or the health poll.
