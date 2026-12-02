@@ -108,7 +108,9 @@ class NmaApiClient:
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self._session = session or requests.Session()
-        self._session.headers.setdefault("Accept", "application/json")
+        # Not setdefault: a requests.Session already carries "Accept: */*",
+        # and with */* the gateway answers 502/503/504 with an HTML page.
+        self._session.headers["Accept"] = "application/json"
         if token:
             self._session.headers["Authorization"] = f"Bearer {token}"
 

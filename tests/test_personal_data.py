@@ -187,18 +187,18 @@ async def test_setup_does_not_wait_for_people_sync(hass):
     assert hass.states.get("sensor.acme_people_active").state == "1"
 
 
-async def test_migration_raises_old_page_size_to_100(hass):
+async def test_migration_raises_old_page_size_to_250(hass):
     entry = _entry(personal=False)
     entry = MockConfigEntry(
-        domain=DOMAIN, data=entry.data, minor_version=1,
-        options={OPT_PERSONAL_DATA: False, OPT_PAGE_SIZE: 50},
+        domain=DOMAIN, data=entry.data, minor_version=2,
+        options={OPT_PERSONAL_DATA: False, OPT_PAGE_SIZE: 100},
     )
     entry.add_to_hass(hass)
     with patch("custom_components.nma.NmaApi", FakeApi):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done(wait_background_tasks=True)
-    assert entry.minor_version == 2
-    assert entry.options[OPT_PAGE_SIZE] == 100
+    assert entry.minor_version == 3
+    assert entry.options[OPT_PAGE_SIZE] == 250
 
 
 def test_api_pages_at_100_and_stops_on_close():
@@ -264,7 +264,7 @@ async def test_api_unreachable_shows_short_error_and_code(hass):
         assert st.state == "on" and "last_error_code" not in st.attributes
 
 
-def test_429_pauses_every_connection():
+def test_429_pauses_only_that_token():
     import threading
     import time as _time
 
@@ -272,8 +272,12 @@ def test_429_pauses_every_connection():
 
     from custom_components.nma import api as nma_api
 
-    a = nma_api.NmaApi("https://a.test", "x", COMPANY_ID)
-    b = nma_api.NmaApi("https://b.test", "x", COMPANY_ID)
+    # The gateway sends HTML on 502/503/504 unless JSON is asked for.
+    assert nma_api.NmaApiClient("https://x.test")._session.headers["Accept"] == "application/json"
+
+    a = nma_api.NmaApi("https://a.test", "token-a", COMPANY_ID)
+    b = nma_api.NmaApi("https://b.test", "token-b", COMPANY_ID)
+    a2 = nma_api.NmaApi("https://a.test", "token-a", COMPANY_ID)  # after a reload
 
     def too_many(*_, **__):
         raise nma_api.NmaApiError(429, message="Too Many Requests")
@@ -282,10 +286,11 @@ def test_429_pauses_every_connection():
     try:
         with pytest.raises(nma_api.NmaApiError):
             a.fetch_company()
-        # Connection b shares the limiter, so it is paused too.
-        assert nma_api._LIMITER._paused_until > _time.monotonic() + 50
+        assert a2._limiter is a._limiter
+        assert a._limiter._paused_until > _time.monotonic() + 50
+        assert b._limiter._paused_until == 0.0
     finally:
-        nma_api._LIMITER._paused_until = 0.0
+        nma_api._LIMITERS.clear()
 
     # A paused limiter holds callers; stop() lets them go at once.
     limiter = nma_api._RateLimiter(5, 60.0)

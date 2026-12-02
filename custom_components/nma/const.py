@@ -22,7 +22,7 @@ OPT_FETCH_CREDENTIALS = "fetch_credentials"
 OPT_PERSONAL_DATA = "personal_data"
 
 DEFAULT_SCAN_INTERVAL = 60  # seconds
-DEFAULT_PAGE_SIZE = 100  # API maximum
+DEFAULT_PAGE_SIZE = 250  # API maximum
 DEFAULT_TIMEOUT = 30.0
 DEFAULT_FETCH_PEOPLE = True
 DEFAULT_FETCH_CREDENTIALS = True
@@ -32,19 +32,18 @@ DEFAULT_PERSONAL_DATA = True
 
 MIN_SCAN_INTERVAL = timedelta(seconds=15)
 
-# Server-side rate limit: 120 requests/minute, GLOBAL across every API
-# consumer (it protects the provisioning services). All NMA connections share
-# one limiter that bursts at no more than half of it, and the
-# people/credentials syncs share a small average budget.
-RATE_LIMIT_MAX_REQUESTS = 60
+# Server-side rate limits (sliding window, since 2026-12): 60 requests/minute
+# per token and 120 requests/minute per tenant (one NMA host), shared with the
+# tenant's other users. Each token gets its own limiter that bursts a little
+# under the token limit.
+RATE_LIMIT_MAX_REQUESTS = 50
 RATE_LIMIT_PERIOD_S = 60.0
-RATE_LIMIT_BACKOFF_S = 60  # every connection pauses this long after a 429
-MAX_PAGE_SIZE = 100
-# Average request budget for people/credentials syncs, shared by all NMA
-# connections (each gets an equal part). A sync of N requests waits
-# N * 60 / part seconds before the next one. With 4 connections (5/min each):
-# 3 requests every poll, 158 requests (~8,800 people) about every 32 min.
-LIST_SYNC_REQUESTS_PER_MIN = 20
+RATE_LIMIT_BACKOFF_S = 60  # the token's connection pauses this long after a 429
+MAX_PAGE_SIZE = 250
+# Average request budget for one connection's people/credentials sync. A sync
+# of N requests waits N * 60 / budget seconds before the next one: ~9,250
+# people + ~7,000 credentials = 65 requests, so about every 6.5 min.
+LIST_SYNC_REQUESTS_PER_MIN = 10
 LIST_SYNC_RETRY_S = 300  # after a failed sync (e.g. 429 from the shared limit)
 
 PLATFORMS = ["sensor", "binary_sensor"]

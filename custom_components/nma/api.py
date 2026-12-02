@@ -4,9 +4,9 @@ The wire client is synchronous (uses ``requests``). We expose a small set of
 helpers that paginate fully and are intended to be invoked via
 ``hass.async_add_executor_job``.
 
-All HTTP calls are routed through a sliding-window rate limiter so we stay
-well under the server's global limit of 120 requests/minute (shared by every
-API consumer).
+All HTTP calls are routed through a sliding-window rate limiter per token, so
+we stay under the server's limits of 60 requests/minute per token and 120 per
+tenant.
 """
 from __future__ import annotations
 
@@ -97,9 +97,9 @@ def describe_error(err: BaseException) -> Tuple[Union[int, str], str]:
     return type(err).__name__, " ".join(str(err).split())[:120] or type(err).__name__
 
 
-# One limiter for every NMA connection: the API's limit is global, so N
-# connections with a limiter each could burst N times over it.
-_LIMITER = _RateLimiter(RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_PERIOD_S)
+# One limiter per token (the API limits per token and per tenant). Kept across
+# reloads, so a reloaded entry cannot burst on top of its previous minute.
+_LIMITERS: "dict[str, _RateLimiter]" = {}
 
 
 @dataclass(slots=True)
@@ -148,17 +148,21 @@ class NmaApi:
         self._client._session.verify = verify_ssl  # noqa: SLF001
         self.company_id = company_id
         self.page_size = page_size
+        self._limiter = _LIMITERS.setdefault(
+            token or base_url,
+            _RateLimiter(RATE_LIMIT_MAX_REQUESTS, RATE_LIMIT_PERIOD_S),
+        )
         self._stop = threading.Event()
         self._requests = 0
 
     def close(self) -> None:
         """Stop paging: a sync still running in a thread aborts at its next
-        request, so a reload never doubles the load on the shared limit."""
+        request, so a reload never doubles the load on the token's limit."""
         self._stop.set()
 
     def _throttled(self, fn: Callable[..., T], *args, **kwargs) -> T:
         """Run a client call after waiting for a rate-limit slot."""
-        _LIMITER.acquire(self._stop)
+        self._limiter.acquire(self._stop)
         if self._stop.is_set():
             raise NmaApiError(0, message="stopped (entry unloaded)")
         self._requests += 1
@@ -166,9 +170,9 @@ class NmaApi:
             return fn(*args, **kwargs)
         except NmaApiError as err:
             if err.status_code == 429:
-                # The shared limit is full (maybe by other API consumers):
-                # every NMA connection backs off, not just this request.
-                _LIMITER.pause(RATE_LIMIT_BACKOFF_S)
+                # Token or tenant limit full (the tenant's other users count
+                # too): this connection backs off, other hosts carry on.
+                self._limiter.pause(RATE_LIMIT_BACKOFF_S)
             raise
 
     # -- single fetches ---------------------------------------------------- #

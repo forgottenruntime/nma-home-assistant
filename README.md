@@ -222,7 +222,7 @@ After adding the entry, click **Configure**:
 | Option              | Default | Notes                                                |
 |---------------------|---------|------------------------------------------------------|
 | `scan_interval`     | 60      | Polling interval in seconds (min 15, max 86400).     |
-| `page_size`         | 100     | Per-page size for `/people` and `/credentials` (max 100, the API's maximum). Entries created with the old maximum of 50 move to 100 automatically. |
+| `page_size`         | 250     | Per-page size for `/people` and `/credentials` (max 250, the API's maximum). Entries still at an old maximum (50 or 100) move to 250 automatically. |
 | `personal_data`     | false   | Include personal information. Off = health and counts only, see above. |
 | `fetch_people`      | true    | Disable to skip the full `/people` pagination loop.  |
 | `fetch_credentials` | true    | Same for `/credentials`.                             |
@@ -233,30 +233,31 @@ only care about the connection-alive signals.
 
 ## Rate limiting
 
-The API allows **120 requests/minute in total, shared by every API consumer**
-(it protects the provisioning services), with up to **100 items per page**.
-Paging a big company takes a while: ~8,800 people and ~6,900 credentials are
-158 requests.
+The API allows **60 requests/minute per token** and **120 requests/minute per
+tenant** (one NMA host, shared with the tenant's other users), both as a
+sliding window, with up to **250 items per page**. Every response carries
+`RateLimit-Limit-token`, `RateLimit-Remaining-token`, `RateLimit-Reset-token`
+and the same three `-tenant` headers. A big company still takes a while:
+~9,250 people and ~7,000 credentials are 65 requests.
 
-The integration splits the work so it never hogs that shared budget:
+The integration splits the work so it never hogs the tenant's budget:
 
 - **Health poll, every `scan_interval`:** one request for the company and ACS
   WebSocket status. Setup only waits for this one, so even a huge company
   starts in seconds (Home Assistant cancels a setup after 300 s).
 - **People/credentials sync, in the background:** pages through `/people` and
-  `/credentials` at 100 per page. All NMA connections share an average budget
-  of **20 requests/minute**, split equally: with 4 connections each gets 5, so
-  after a sync of N requests the next one waits `N × 12` seconds. A small
-  company syncs on every poll; the big one above about every 32 minutes. Count
-  sensors show *unknown* until the first sync finishes.
+  `/credentials` at 250 per page, at an average of **10 requests/minute per
+  connection**: after a sync of N requests the next one waits `N × 6` seconds.
+  A small company syncs on every poll; the big one above about every 6.5
+  minutes. Count sensors show *unknown* until the first sync finishes.
   `binary_sensor.*_api_reachable` shows `lists_synced_at` and
   `lists_sync_duration_s`.
-- **Bursts are capped at 60 requests/minute for the whole integration**, half
-  the global limit, by one sliding-window limiter shared by every connection.
-  The big sync above takes about 2.6 minutes.
-- **429 from the shared limit:** every NMA connection pauses for 60 seconds.
-  The health poll retries on the next poll; a failed sync keeps the last
-  counts and retries after 5 minutes.
+- **Bursts are capped at 50 requests/minute per token**, a little under the
+  token limit, by one sliding-window limiter per token (kept across reloads).
+  The big sync above takes about 1.3 minutes.
+- **429:** that connection pauses for 60 seconds; connections to other hosts
+  carry on. The health poll retries on the next poll; a failed sync keeps the
+  last counts and retries after 5 minutes.
 - **Reload or unload** stops a running sync at its next request, so two syncs
   never run at once.
 
